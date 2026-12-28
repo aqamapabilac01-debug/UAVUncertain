@@ -67,5 +67,3 @@ The page and figure numbers below refer to the revised manuscript.
 | Figure 8 caption, p. 13 | Describes only action history depth | **Sensitivity to (a) action history depth and (b) the AER momentum retention factor.** |
 
 The two panel captions were interchanged. The plots stay in their original positions.
-
-**Verification assistance.** OpenAI ChatGPT (Codex) helped compare the manuscript text, figure labels and public code. The [NoFake self-check workflow](https://github.com/LagouSage/NoFake) assisted with screening the PDF and available numerical logs.
