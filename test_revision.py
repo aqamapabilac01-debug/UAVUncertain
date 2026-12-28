@@ -5,24 +5,10 @@ from pathlib import Path
 import numpy as np
 import torch
 from .MetaSAC import DualMetaSAC, PrioritizedReplayBuffer
-from .experiment_metrics import delivery_score, load_ood_grid, read_metrics
+from .experiment_metrics import load_ood_grid
 
 
 class RevisionTests(unittest.TestCase):
-    def test_scores(self):
-        statuses = ["success", "overshoot", "timeout", "crash", "out_of_bounds"]
-        scores = list(map(delivery_score, statuses))
-        self.assertEqual(scores, [1., .7, 0., 0., 0.])
-        with self.assertRaises(KeyError):
-            delivery_score("invalid")
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "metrics.npy"
-            np.save(path, dict(status=statuses, success=scores))
-            self.assertEqual(read_metrics(path)["success"], scores)
-            np.save(path, dict(status=statuses, success=[1., 0., 0., 0., 0.]))
-            with self.assertRaises(ValueError):
-                read_metrics(path)
-
     def test_grid(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "grid.npy"
@@ -65,12 +51,16 @@ class RevisionTests(unittest.TestCase):
             def reset(self, **kwargs):
                 return None
             def step(self, action):
-                return None, 5., True, {"info_status": "overshoot"}
+                return None, 5., True, {"info_status": self.status}
             def take_action(self, state, **kwargs):
                 return None
         env = Env()
-        self.assertEqual(evaluate_metasac(env, env, False, return_wsr=True), (5., .7))
-        self.assertAlmostEqual(evaluate_robustness(env, env, 1, 2), .7)
+        for status in ("success", "overshoot", "crash", "out_of_bounds", "timeout"):
+            env.status = status
+            self.assertEqual(evaluate_metasac(env, env, False), 5.)
+            self.assertEqual(evaluate_metasac(env, env, False, return_info=True),
+                             (5., {"info_status": status}))
+            self.assertEqual(evaluate_robustness(env, env, 1, 2), float(status == "success"))
 
 
 if __name__ == "__main__":

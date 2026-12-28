@@ -18,9 +18,9 @@ import osmnx as ox
 import networkx as nx
 import random
 if __package__:
-    from .experiment_metrics import load_ood_grid, read_metrics
+    from .experiment_metrics import load_ood_grid
 else:
-    from experiment_metrics import load_ood_grid, read_metrics
+    from experiment_metrics import load_ood_grid
 import matplotlib.lines as mlines
 
 #Fig1 means Fig6 in the Article
@@ -269,7 +269,7 @@ def plot_fig7_hyperparameter_sensitivity(save_dir="results"):
         marker="o",
         markersize=6.5,
         linewidth=2.2,
-        label="Weighted Delivery Score",
+        label="Delivery Success Rate",
         zorder=3,
     )
     ax1.fill_between(
@@ -288,7 +288,7 @@ def plot_fig7_hyperparameter_sensitivity(save_dir="results"):
         labelpad=8,
     )
     ax1.set_ylabel(
-        "Weighted Delivery Score (WSR / %)",
+        "Delivery Success Rate (WSR / %)",
         color=C_NAVY,
         fontsize=13.5,
         fontweight="bold",
@@ -1055,7 +1055,7 @@ def plot_fig6_ood_generalization_comprehensive():
     seeds = [10, 30, 50, 70, 90]
     data_list = []
     for s in seeds:
-        data_list.append(load_ood_grid(f"results/OOD_WSR_s{s}.npy"))
+        data_list.append(load_ood_grid(f"results/OOD_Heatmap_Data_s{s}.npy"))
 
     data_all = np.array(data_list)
 
@@ -1102,7 +1102,7 @@ def plot_fig6_ood_generalization_comprehensive():
                 if j == cols - 1 or mean_data[i, j + 1] < safe_threshold:
                     ax1.plot([j + 1, j + 1], [i, i + 1], color='red', linewidth=4.5, linestyle='--')
 
-    ax1.plot([], [], color='red', linewidth=4.5, linestyle='--', label='WSR = 0.95')
+    ax1.plot([], [], color='red', linewidth=4.5, linestyle='--', label='95% Safety Boundary')
     ax1.set_xlabel("Communication Delay (Seconds)", fontsize=18, fontweight='bold')
     ax1.set_ylabel("Aerodynamic Wind Gust (m/s)", fontsize=18, fontweight='bold')
 
@@ -1115,7 +1115,7 @@ def plot_fig6_ood_generalization_comprehensive():
                  linewidth=3.0, capsize=6, capthick=2.5, markersize=9,
                  label='Ours (Delay = 0.6s)')
 
-    ax2.axhline(safe_threshold, color='gray', linestyle='--', linewidth=2.5, label='WSR = 0.95')
+    ax2.axhline(safe_threshold, color='gray', linestyle='--', linewidth=2.5, label='95% Safety Threshold')
 
     ax2.set_xlabel("Aerodynamic Wind Gust (m/s)", fontsize=18, fontweight='bold')
     ax2.set_ylabel("Success Rate", fontsize=18, fontweight='bold')
@@ -1131,7 +1131,7 @@ def plot_fig6_ood_generalization_comprehensive():
                  linewidth=3.0, capsize=6, capthick=2.5, markersize=9,
                  label='Ours (Wind = 6m/s)')
 
-    ax3.axhline(safe_threshold, color='gray', linestyle='--', linewidth=2.5, label='WSR = 0.95')
+    ax3.axhline(safe_threshold, color='gray', linestyle='--', linewidth=2.5, label='95% Safety Threshold')
 
     ax3.set_xlabel("Communication Delay (Seconds)", fontsize=18, fontweight='bold')
 
@@ -1188,7 +1188,7 @@ def generate_statistical_tables():
 
         for seed in seeds:
             file_path = f"results/{mode}_MetaSAC_seed{seed}.npy"
-            data = read_metrics(file_path)
+            data = np.load(file_path, allow_pickle=True).item()
             for k in metrics_keys:
                 meta_data_dict[k].extend(data[k])
 
@@ -1200,7 +1200,7 @@ def generate_statistical_tables():
 
             for seed in seeds:
                 file_path = f"results/{mode}_{algo}_seed{seed}.npy"
-                data = read_metrics(file_path)
+                data = np.load(file_path, allow_pickle=True).item()
                 for k in metrics_keys:
                     algo_data_dict[k].extend(data[k])
 

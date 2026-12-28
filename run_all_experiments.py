@@ -5,7 +5,6 @@ import random
 import numpy as np
 import collections
 import pandas as pd
-from UAVUncertain.experiment_metrics import delivery_score
 from stable_baselines3.common.vec_env import DummyVecEnv
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.callbacks import BaseCallback
@@ -132,8 +131,7 @@ class CurriculumCallback(BaseCallback):
 # Training Module for Our Mode
 
 
-def evaluate_metasac(env, agent, is_level_0, episodes=1, return_wsr=False):
-    scores = []
+def evaluate_metasac(env, agent, is_level_0, episodes=1, return_info=False):
     avg_r = 0.
     for _ in range(episodes):
         state = env.reset(random_start = False, determine = True)
@@ -144,9 +142,8 @@ def evaluate_metasac(env, agent, is_level_0, episodes=1, return_wsr=False):
             state, r, done, info = env.step(action)
             avg_r += r;
             step += 1
-        scores.append(delivery_score(info["info_status"] if done else "timeout"))
-    if return_wsr:
-        return avg_r / episodes, sum(scores) / episodes
+    if return_info:
+        return avg_r / episodes, info
     return avg_r / episodes
 
 
@@ -206,17 +203,18 @@ def train_metasac(seed, lam_clf=0.05):
         # 4. Regular evaluation and course automation switching
         if epoch % 2 == 0:
             # Evaluation function returns score and status
-            score, wsr = evaluate_metasac(eval_env, agent, is_level_0=is_level_0, return_wsr=True)
+            score, info = evaluate_metasac(eval_env, agent, is_level_0=is_level_0, return_info=True)
             eval_returns.append(score)
             score_window.append(score)
 
             # Update monitoring window
-            success_window.append(wsr)
+            is_success = 1 if info['info_status'] == "success" or info['info_status']=="overshoot" else 0
+            success_window.append(is_success)
 
             avg_win_rate = sum(success_window) / len(success_window) if len(success_window) > 0 else 0
 
             print(f"Epoch {epoch} | Lesson {current_lesson} | Score: {score:.1f} | "
-                  f"WSR: {wsr:.2f} | win_rate: {avg_win_rate:.2f} | Env: W={w}, M={m}, D={d}")
+                  f"Success: {info['info_status']} | win_rate: {avg_win_rate:.2f} | Env: W={w}, M={m}, D={d}")
 
             # --- Logic of course switching lessons ---
             if current_lesson == 0 and len(success_window) == 10:
@@ -652,9 +650,7 @@ def test_model_and_save_data(algo_name, seed):
                         if cte < 2.0: is_rec = True
 
                 # Summary of data indicators
-                status = info["info_status"] if done else "timeout"
-                metrics["status"].append(status)
-                metrics["success"].append(delivery_score(status))
+                metrics['success'].append(1 if info['info_status'] == 'success' else 0)
                 metrics['time'].append(ep_len * 0.1)
                 metrics['dist'].append(ep_dist)
                 metrics['offset'].append(np.mean(ep_cte))
@@ -687,7 +683,8 @@ def evaluate_robustness(env, agent, wind, delay, mass_var=0.2, eval_episodes=20)
             state, _, done, info = env.step(action)
             ep_step += 1
 
-        success_count += delivery_score(info["info_status"] if done else "timeout")
+        if info['info_status'] == 'success':
+            success_count += 1
 
     return success_count / eval_episodes
 
@@ -717,7 +714,7 @@ def collect_ood_and_boundary_data(seed):
             heatmap_data[i, j] = sr
             print(f"  Wind: {w} m/s | Delay: {d * 0.1:.1f} s -> Success Rate: {sr * 100:.1f}%")
 
-    np.save(f"results/OOD_WSR_s{seed}.npy", heatmap_data)
+    np.save(f"results/OOD_Heatmap_Data_s{seed}.npy", heatmap_data)
 
     boundary_delays = np.arange(0, 16, 1)
     boundary_sr = []

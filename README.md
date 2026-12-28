@@ -54,8 +54,6 @@ python -m UAVUncertain.run_all_experiments --run-dir runs/no_clf --seed 10 --lam
 
 The revised training code uses a learned one-step tracking-error predictor to propagate the Lyapunov penalty to the actor. Its default penalty weight is 0.05 and the orthogonality weight is 0.01. This change requires fresh training and evaluation. The gradient test checks the update path only.
 
-The weighted delivery score is (full deliveries + 0.7 × overshoots) / total episodes. An overshoot reaches the end of the path outside the 5 m target radius. Recovery is scored separately. The table reader checks per-episode scores against the recorded terminal statuses.
-
 The default run trains the main model. The full legacy suite also requires the missing modules `Without_Couple`, `WihtoutPER` and `PERSAC`. Plotting requires separate experiment outputs for each named baseline. The revised code alone cannot regenerate all figures in the manuscript.
 
 License
