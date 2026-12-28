@@ -143,8 +143,8 @@ def generate_shanghai_logistics_map():
 
     for spine in ax.spines.values():
         spine.set_visible(True)
-        spine.set_linewidth(2.0)  # 极粗的边框
-        spine.set_edgecolor('black')  # 纯黑边界
+        spine.set_linewidth(2.0)
+        spine.set_edgecolor('black')
 
     ax.annotate('N', xy=(0.06, 0.94), xytext=(0.06, 0.86),
                 xycoords='axes fraction', textcoords='axes fraction',

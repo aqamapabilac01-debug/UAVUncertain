@@ -10,14 +10,14 @@ from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.callbacks import BaseCallback
 from stable_baselines3.common.noise import NormalActionNoise
 
-from UAVUncertain.BasicEnv70 import SmoothDroneEnv, DualMetaContextWrapper #6
+from UAVUncertain.BasicEnv70 import SmoothDroneEnv, DualMetaContextWrapper
 from UAVUncertain.MetaSAC import PrioritizedReplayBuffer, DualMetaSAC
 from functools import lru_cache
 
 SEEDS = [10,30,50,70,90]
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-def set_global_seeds_torch(seed=SEEDS[0]):#42
+def set_global_seeds_torch(seed=SEEDS[0]):
 
     print(f">>> Setting global random seed (PyTorch): {seed} <<<")
 
@@ -128,7 +128,6 @@ class CurriculumCallback(BaseCallback):
         return True
 
 
-# Training Module for Our Mode
 
 
 def evaluate_metasac(env, agent, is_level_0, episodes=1, return_info=False):
@@ -567,7 +566,6 @@ def test_model_and_save_data(algo_name, seed):
                     'ref_y': env.unwrapped.dense_path[:, 1]}
             done = False
             while not done:
-                # Case 2
                 if case == "Fig5_Case2" and np.random.rand() < 0.05: env.curr_delay = np.random.randint(0, 6)
                 a = get_action(state)
                 state, _, done, _ = env.step(a)
@@ -600,7 +598,6 @@ def test_model_and_save_data(algo_name, seed):
             state, _, done, _ = env.step(a)
         np.save(f"results/MetaSACFig4_Interpretability_{seed}.npy", dict(log))
 
-        # --- Table 1 and Table 2---
         for mode, (w, m, d, offset) in {"Table3": (3.0, 0.15, 1, 0.0), "Table6": (6.0, 0.3, 5, 15.0)}.items():
             metrics = collections.defaultdict(list)
 
@@ -629,7 +626,6 @@ def test_model_and_save_data(algo_name, seed):
 
                     end_time = time.perf_counter()
 
-                    # Record single step time consumption (ms）
                     ep_inference_times.append((end_time - start_time) * 1000.0)
                     # ==========================================
 

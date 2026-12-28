@@ -4,7 +4,6 @@ import collections
 import gym
 from gym import spaces
 
-#Smooth posterior mesh (for training)
 def generate_smooth_trajectory(waypoints_3d, resolution=0.5, smoothing=30.0):
     from scipy.interpolate import splprep, splev
     valid_idx = [0]
@@ -23,13 +22,12 @@ def generate_smooth_trajectory(waypoints_3d, resolution=0.5, smoothing=30.0):
     if s_even[-1] != total_len: s_even = np.append(s_even, total_len)
     even_pts = np.zeros((len(s_even), 3))
     for i in range(3): even_pts[:, i] = np.interp(s_even, cum_dist, fine_pts[:, i])
-    tangents = np.zeros_like(even_pts)#计算切线
+    tangents = np.zeros_like(even_pts)
     tangents[:-1] = even_pts[1:] - even_pts[:-1]
     tangents[-1] = tangents[-2]
     tangents = tangents / (np.linalg.norm(tangents, axis=1, keepdims=True) + 1e-6)
     return even_pts, tangents, s_even
 
-#Real posterior mesh (for testing)
 def generate_linear_trajectory(waypoints_3d, resolution=0.5):
     even_pts = []
     for i in range(len(waypoints_3d) - 1):
@@ -171,10 +169,9 @@ class SmoothDroneEnv(gym.Env):
         # Effective advancement distance
         effective_progress = np.dot(vel, current_tangent) * self.dt
 
-        # Potential energy reward (pushing distance along a smooth path)
         r_prog = effective_progress * 4.0
         curr_s = self.path_s[self.current_closest_idx]
-        r_prog = (curr_s - self.prev_s) * 4.0  # 稍微拉大进度权重，对齐速度惩罚
+        r_prog = (curr_s - self.prev_s) * 4.0
         self.prev_s = curr_s
 
         # Enhanced path guidance
@@ -252,7 +249,6 @@ class SmoothDroneEnv(gym.Env):
         pos, q, vel, omega = self.state[0:3], self.state[3:7], self.state[7:10], self.state[10:13]
         w, x, y, z = q
 
-        # Rotation Matrix and Rotating Machine System Functions
         R = np.array([[1 - 2 * (y ** 2 + z ** 2), 2 * (x * y - z * w), 2 * (x * z + y * w)],
                       [2 * (x * y + z * w), 1 - 2 * (x ** 2 + z ** 2), 2 * (y * z - x * w)],
                       [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x ** 2 + y ** 2)]])
@@ -272,12 +268,11 @@ class SmoothDroneEnv(gym.Env):
 
         lookahead_pos = self.current_path[idx_25]
         lookahead_vec = lookahead_pos - pos
-        body_lookahead_vec = np.clip(to_body(lookahead_vec) / 25.0, -1.2, 1.2)  # 真正的 Pure Pursuit 诱导向量
+        body_lookahead_vec = np.clip(to_body(lookahead_vec) / 25.0, -1.2, 1.2)
 
-        # --- Physical organism self reflection perception (6 dimensions) ---
-        body_omega = np.clip(omega / self.max_yaw_rate, -1.2, 1.2)  # 感受风扰的最佳途径
+        body_omega = np.clip(omega / self.max_yaw_rate, -1.2, 1.2)
         world_gravity = np.array([0.0, 0.0, -1.0])
-        body_gravity = to_body(world_gravity)  # 让网络知道绝对水平面在哪
+        body_gravity = to_body(world_gravity)
 
         # --- Endpoint vector (3 dimensions) ---
         rel_target = self.target_pos - pos
@@ -306,8 +301,6 @@ class SmoothDroneEnv(gym.Env):
             w, x, y, z = self.state[3:7]
             curr_yaw = np.arctan2(2 * (w * z + x * y), 1 - 2 * (y ** 2 + z ** 2))
 
-            # Rotate the expected horizontal thrust of the aircraft system to the world coordinate system
-            # (provided to the underlying engine for calculating the actual force)
             a_x_world = a_x_body * np.cos(curr_yaw) - a_y_body * np.sin(curr_yaw)
             a_y_world = a_x_body * np.sin(curr_yaw) + a_y_body * np.cos(curr_yaw)
 
@@ -317,7 +310,6 @@ class SmoothDroneEnv(gym.Env):
             tan = self.current_tangents[self.current_closest_idx]
             target_yaw = np.arctan2(tan[1], tan[0])
 
-            # Calculate the yaw angle error and normalize it to [pi, pi]
             yaw_error = (target_yaw - curr_yaw + np.pi) % (2 * np.pi) - np.pi
 
             # Using P controller to track heading
@@ -360,7 +352,6 @@ class SmoothDroneEnv(gym.Env):
             # Total F
             f_tot = np.array([0, 0, -9.81 * self.m]) + R @ np.array([0, 0, throttle]) + f_drag_world
 
-            # Pendulum and Wind Sail Dynamics
             I_base = 0.08
 
             # Center of mass displacement
@@ -379,7 +370,6 @@ class SmoothDroneEnv(gym.Env):
             # tau = r × F
             tau_wind_x = -dz * f_drag_body[1]  # Roll
             tau_wind_y = dz * f_drag_body[0]  # Pitch
-            # Pneumatic coupling
             v_rel_body = R.T @ v_rel
             c_flap = 0.003
             tau_flap_x = -c_flap * v_rel_body[1]
@@ -391,7 +381,6 @@ class SmoothDroneEnv(gym.Env):
             ty_real = ty * inertia_ratio + ((tau_wind_y + tau_flap_y) / I_new)
             tz_real = tz * inertia_ratio
 
-            # y(t) = y(t-1) + (dt / tau) * (u(t) - y(t-1))
             alpha_filter = dt_sub / (self.tau_m + dt_sub)
 
             self.actual_tx_real = self.actual_tx_real + alpha_filter * (tx_real - self.actual_tx_real)
@@ -445,13 +434,10 @@ class DualMetaContextWrapper(gym.Wrapper):
         return w
 
     def reset(self, random_start=False, determine=False):
-        # Quality disturbance
         m_p = self.unwrapped.base_m * np.random.uniform(0.0, self.mass_var)
         self.unwrapped.m = self.unwrapped.base_m + m_p
-        # Changes in the center of mass of unmanned aerial vehicles caused by quality mounting
         self.unwrapped.dz_com = 0.05 * m_p
 
-        # OU Non Gaussian Wind Field Initialization
         self.target_wind = self._sample_wind_vector()
         self.unwrapped.wind = self.target_wind.copy()
 
@@ -461,10 +447,8 @@ class DualMetaContextWrapper(gym.Wrapper):
         for _ in range(self.curr_delay):
             self.delay_buffer.append(np.zeros(self.act_dim))
 
-        # 4. Env Reset
         obs = self.env.reset(random_start=random_start, determine=determine)
 
-        # 5. Queue Initialization
         self.state_queue.clear()
         self.action_queue.clear()
         for _ in range(self.state_H):
@@ -516,7 +500,6 @@ class DualMetaContextWrapper(gym.Wrapper):
         self.state_queue.append(obs.copy())
 
         # Ground Truth
-        # Map the dimensions of the predicted target uniformly to the vicinity of [-1,1]
         norm_wind_x = self.unwrapped.wind[0] / 6.0
         norm_wind_y = self.unwrapped.wind[1] / 6.0
         norm_wind_z = self.unwrapped.wind[2] / 1.8  

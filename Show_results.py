@@ -23,13 +23,11 @@ else:
     from experiment_metrics import load_ood_grid
 import matplotlib.lines as mlines
 
-#Fig1 means Fig6 in the Article
 ox.settings.use_cache = True
 
 #Customize cache path
 ox.settings.cache_folder = 'D:/osmnx_shanghai_cache'
 
-#Fig1(Fig.6.)
 def plot_fig1_convergence():
     algorithms = {
         'MetaSAC': {'label': 'Ours', 'color': '#E63946', 'lw': 2.5, 'zorder': 10},
@@ -197,7 +195,6 @@ def plot_fig1_ax2_convergence():
     plt.savefig("Fig1_w_o_experiments.svg", format='svg', bbox_inches='tight')
     plt.show()
 
-#New Fig.7.
 def load_ha_sensitivity_data(results_dir="results", seeds=[10, 30, 50, 70, 90]):
     ha_list = np.arange(5, 16)
     n_ha = len(ha_list)
@@ -459,7 +456,6 @@ def plot_fig7_hyperparameter_sensitivity(save_dir="results"):
     plt.savefig(out_png, format="png", dpi=300, bbox_inches="tight")
     plt.show()
 
-#Fig2(a)(Fig.8.)
 def get_physical_shadow_polygon(ref_x, ref_y, width=25.0):
     dx = np.gradient(ref_x)
     dy = np.gradient(ref_y)
@@ -576,9 +572,9 @@ def plot_zero_shot_generalization_map(trajectories_by_route):
             zoom_data_list.append({
                 'route_idx': route_idx + 1,
                 'cx': cx, 'cy': cy,
-                'raw_x': path_x, 'raw_y': path_y,  # 原始参考点
-                'ref_x': real_ref_x, 'ref_y': real_ref_y,  # 样条插值点
-                'poly_x': poly_x, 'poly_y': poly_y,  # 阴影多边形
+                'raw_x': path_x, 'raw_y': path_y,
+                'ref_x': real_ref_x, 'ref_y': real_ref_y,
+                'poly_x': poly_x, 'poly_y': poly_y,
                 'algos_dict': algos_dict
             })
 
@@ -665,7 +661,6 @@ def plot_zero_shot_generalization_map(trajectories_by_route):
 
     plt.show()
 
-#Fig2(b)
 def plot_generalization_violin(all_routes_data):
     try:
         plt.style.use('seaborn-v0_8-whitegrid')
@@ -766,7 +761,6 @@ def plot_generalization_violin(all_routes_data):
     plt.savefig("Fig2_Generalization_Violin.svg", format='svg', bbox_inches='tight')
     plt.show()
 
-#Fig2(c),(d)
 def plot_physics_dynamics_analysis(histories, target_algo="MetaSAC"):
 
 
@@ -876,7 +870,6 @@ def plot_physics_dynamics_analysis(histories, target_algo="MetaSAC"):
     plt.savefig("Fig2_Comprehensive_Evaluation_Softened.png", bbox_inches='tight')
     plt.show()
 
-#Fig3
 def plot_fig4_interpretability(log_file="results/MetaSACFig4_Interpretability_10.npy"):
 
     try:
@@ -954,7 +947,6 @@ def plot_fig4_interpretability(log_file="results/MetaSACFig4_Interpretability_10
     plt.savefig("Fig4_Interpretability_600steps.jpg", format='jpg', bbox_inches='tight')
     plt.show()
 
-#Fig4
 def plot_recovery_robustness_analysis():
     try:
         plt.style.use('seaborn-v0_8-whitegrid')
@@ -1040,7 +1032,6 @@ def plot_recovery_robustness_analysis():
     plt.savefig("Fig5_Recovery_Robustness.jpg", format='jpg', bbox_inches='tight')
     plt.show()
 
-#Fig5
 def plot_fig6_ood_generalization_comprehensive():
 
     try:
@@ -1089,10 +1080,8 @@ def plot_fig6_ood_generalization_comprehensive():
     for i in range(rows):
         for j in range(cols):
             if mean_data[i, j] >= safe_threshold:
-                # Top edge
                 if i == 0 or mean_data[i - 1, j] < safe_threshold:
                     ax1.plot([j, j + 1], [i, i], color='red', linewidth=4.5, linestyle='--')
-                # Bottom edge
                 if i == rows - 1 or mean_data[i + 1, j] < safe_threshold:
                     ax1.plot([j, j + 1], [i + 1, i + 1], color='red', linewidth=4.5, linestyle='--')
                 # Left edge
