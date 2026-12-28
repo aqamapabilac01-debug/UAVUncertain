@@ -19,7 +19,7 @@ Python Version: Python 3.7 (Stable environment)
 
 Installation & Dependencies
 To set up the workspace and install the required Python libraries, please execute the following command:
-pip install torch numpy scipy matplotlib seaborn pandas osmnx networkx gym
+python -m pip install torch numpy scipy matplotlib seaborn pandas osmnx networkx gym stable-baselines3 scikit-learn
 
 Core Dependency Breakdown:
 torch: Deep learning backend used to implement the actor, critic, and context encoder networks.
@@ -37,26 +37,41 @@ Project Structure
 ├── .gitignore                 # Git ignore config
 ├── BasicEnv70.py              # Custom UAV dynamics environment & POMDP wrapper
 ├── Map0.py                    # OpenStreetMap road network download & path routing
-├── MetaSAC.py                 # Core AER-MDSAC algorithm implementation
+├── MetaSAC.py                 # SDR-LSAC training implementation
 ├── README.md                  # Project documentation (this file)
 ├── run_all_experiments.py     # Main script to run Monte-Carlo tests and OOD sweeps
 └── Show_results.py            # Academic visualization script to generate figures and tables
 
-How to Run
-1. Robustness Testing and Data Collection
-To run the evaluation benchmarks (including Monte-Carlo runs for Table 3/6 and Out-of-Distribution boundary sweeps), execute:
-python run_all_experiments.py
-This script will load the pre-trained weights from models/ and output raw data .npy files into the results/ folder (the folder is automatically created if it does not exist).
+## Running the revised implementation
 
-2. Paper Figure and Table Generation
-Once the raw .npy files are populated, execute the visualization script to generate the exact figures and statistical tables presented in the manuscript:
-python Show_results.py
+From the parent directory of the UAVUncertain checkout, run the tests and train each configuration in a fresh directory.
 
-This script will produce:
-Figure 6: Convergence curves with 95% Confidence Intervals under curriculum transitions.
-Figure 7: 2D top-down trajectories overlaid on the OSM map with local inset magnifiers.
-Figure 8: Chronological telemetry and 2D interpolated wind field response plots.
-Table 1 & 2: Grayscale-aligned LaTeX tables presenting mean, standard deviation, and Welch's t-test p-values.
+```bash
+python -m unittest UAVUncertain.test_revision
+python -m UAVUncertain.run_all_experiments --run-dir runs/full --seed 10
+python -m UAVUncertain.run_all_experiments --run-dir runs/no_clf --seed 10 --lam-clf 0
+```
+
+The revised training code uses a learned one-step tracking-error predictor to propagate the Lyapunov penalty to the actor. Its default penalty weight is 0.05 and the orthogonality weight is 0.01. This change requires fresh training and evaluation. The gradient test checks the update path only.
+
+The weighted delivery score is (full deliveries + 0.7 × overshoots) / total episodes. An overshoot reaches the end of the path outside the 5 m target radius. Recovery is scored separately. The table reader checks per-episode scores against the recorded terminal statuses.
+
+The default run trains the main model. The full legacy suite also requires the missing modules `Without_Couple`, `WihtoutPER` and `PERSAC`. Plotting requires separate experiment outputs for each named baseline. The revised code alone cannot regenerate all figures in the manuscript.
 
 License
 This project is licensed under the MIT License - see the LICENSE file for details.
+
+## Manuscript corrections and figure labels
+
+The page and figure numbers below refer to the revised manuscript.
+
+| Location | As printed | Correction |
+| --- | --- | --- |
+| Abstract, p. 1 | SDR-LASC | **SDR-LSAC** |
+| Figure 7(b), p. 13 | Priority Decay Factor Sensitivity | **Ablation analysis**. The plot compares the full model with five ablations. |
+| Figure 8(b), p. 13 | Ablation analysis | **Priority decay factor sensitivity**. The horizontal axis is the AER momentum retention factor φ. |
+| Figure 8 caption, p. 13 | Describes only action history depth | **Sensitivity to (a) action history depth and (b) the AER momentum retention factor.** |
+
+The two panel captions were interchanged. The plots stay in their original positions.
+
+**Verification assistance.** OpenAI ChatGPT (Codex) helped compare the manuscript text, figure labels and public code. The [NoFake self-check workflow](https://github.com/LagouSage/NoFake) assisted with screening the PDF and available numerical logs. These checks did not independently reproduce the experiments.

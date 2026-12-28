@@ -5,8 +5,7 @@ import random
 import numpy as np
 import collections
 import pandas as pd
-from stable_baselines3 import SAC, TD3
-from sb3_contrib import TQC, RecurrentPPO
+from UAVUncertain.experiment_metrics import delivery_score
 from stable_baselines3.common.vec_env import DummyVecEnv
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.callbacks import BaseCallback
@@ -14,15 +13,10 @@ from stable_baselines3.common.noise import NormalActionNoise
 
 from UAVUncertain.BasicEnv70 import SmoothDroneEnv, DualMetaContextWrapper #6
 from UAVUncertain.MetaSAC import PrioritizedReplayBuffer, DualMetaSAC
-from UAVUncertain.Map0 import generate_shanghai_logistics_map
-from UAVUncertain.Without_Couple import PrioritizedReplayBuffer_WC,DualMetaSAC_WC
-from UAVUncertain.WihtoutPER import UniformReplayBuffer_WP,DualMetaSAC_WP
-from UAVUncertain.PERSAC import PrioritizedReplayBuffer_WG,SAC_PER
+from functools import lru_cache
 
 SEEDS = [10,30,50,70,90]
-buffer_WL=PrioritizedReplayBuffer(10000)
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-agent_WL = DualMetaSAC(device)
 
 def set_global_seeds_torch(seed=SEEDS[0]):#42
 
@@ -42,7 +36,11 @@ def set_global_seeds_torch(seed=SEEDS[0]):#42
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
 
-shanghai_wp = generate_shanghai_logistics_map()[0]
+@lru_cache(maxsize=1)
+def shanghai_route():
+    from UAVUncertain.Map0 import generate_shanghai_logistics_map
+    return generate_shanghai_logistics_map()[0]
+
 
 # Training Codes
 # Global Settings and Folder Initialization
@@ -50,8 +48,9 @@ shanghai_wp = generate_shanghai_logistics_map()[0]
 EPOCHS = 1000
 STEPS_PER_EPOCH = 1000
 
-for folder in ["models", "results", "tb_logs", "logs"]:
-    os.makedirs(folder, exist_ok=True)
+def prepare_output():
+    for folder in ["models", "results", "tb_logs", "logs"]:
+        os.makedirs(folder, exist_ok=True)
 
 
 # Baseline Environment Wrapper
@@ -133,7 +132,8 @@ class CurriculumCallback(BaseCallback):
 # Training Module for Our Mode
 
 
-def evaluate_metasac(env, agent, is_level_0, episodes=1):
+def evaluate_metasac(env, agent, is_level_0, episodes=1, return_wsr=False):
+    scores = []
     avg_r = 0.
     for _ in range(episodes):
         state = env.reset(random_start = False, determine = True)
@@ -141,19 +141,22 @@ def evaluate_metasac(env, agent, is_level_0, episodes=1):
         step = 0
         while not done and step < 8000:
             action = agent.take_action(state, deterministic=True)
-            state, r, done, _ = env.step(action)
+            state, r, done, info = env.step(action)
             avg_r += r;
             step += 1
+        scores.append(delivery_score(info["info_status"] if done else "timeout"))
+    if return_wsr:
+        return avg_r / episodes, sum(scores) / episodes
     return avg_r / episodes
 
 
-def train_metasac(seed):
+def train_metasac(seed, lam_clf=0.05):
     set_global_seeds_torch(seed)
 
     # Environment initialization
-    env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_wp))
-    eval_env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_wp))
-    agent = DualMetaSAC(device)
+    env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_route()))
+    eval_env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_route()))
+    agent = DualMetaSAC(device, lam_clf=lam_clf)
     buffer = PrioritizedReplayBuffer(100000)
 
     # Course monitoring variables
@@ -203,18 +206,17 @@ def train_metasac(seed):
         # 4. Regular evaluation and course automation switching
         if epoch % 2 == 0:
             # Evaluation function returns score and status
-            score, info = evaluate_metasac(eval_env, agent, is_level_0=is_level_0)
+            score, wsr = evaluate_metasac(eval_env, agent, is_level_0=is_level_0, return_wsr=True)
             eval_returns.append(score)
             score_window.append(score)
 
             # Update monitoring window
-            is_success = 1 if info['info_status'] == "success" or info['info_status']=="overshoot" else 0
-            success_window.append(is_success)
+            success_window.append(wsr)
 
             avg_win_rate = sum(success_window) / len(success_window) if len(success_window) > 0 else 0
 
             print(f"Epoch {epoch} | Lesson {current_lesson} | Score: {score:.1f} | "
-                  f"Success: {info['info_status']} | win_rate: {avg_win_rate:.2f} | Env: W={w}, M={m}, D={d}")
+                  f"WSR: {wsr:.2f} | win_rate: {avg_win_rate:.2f} | Env: W={w}, M={m}, D={d}")
 
             # --- Logic of course switching lessons ---
             if current_lesson == 0 and len(success_window) == 10:
@@ -267,6 +269,8 @@ def train_metasac(seed):
                     best_score = score
                     print(f"savepoint: Epoch {epoch} | score: {score:.2f}"
                           f"successcount:{successcount} ")
+    for name in ("actor", "encoder", "critic", "error_delta"):
+        torch.save(getattr(agent, name).state_dict(), f"models/metasac_s{seed}_{name}.h5")
     np.save(f"results/Fig1_MetaSAC_seed{seed}.npy", eval_returns)
 
 def train_withoutlesson(seed):
@@ -276,10 +280,10 @@ def train_withoutlesson(seed):
     torch.manual_seed(seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_wp))
-    eval_env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_wp))
-    agent = agent_WL
-    buffer = buffer_WL
+    env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_route()))
+    eval_env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_route()))
+    agent = DualMetaSAC(device)
+    buffer = PrioritizedReplayBuffer(10000)
 
     eval_returns = []
     best_maxwind_score = 5000
@@ -327,14 +331,15 @@ def train_withoutlesson(seed):
     np.save(f"results/WLFig1_MetaSAC_seed{seed}.npy", eval_returns)
 
 def train_withoutper(seed):
+    from UAVUncertain.WihtoutPER import UniformReplayBuffer_WP,DualMetaSAC_WP
     set_global_seeds_torch(seed)
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_wp))
-    eval_env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_wp))
+    env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_route()))
+    eval_env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_route()))
     agent = DualMetaSAC_WP(device)
     buffer = UniformReplayBuffer_WP(100000)
 
@@ -397,14 +402,15 @@ def train_withoutper(seed):
     np.save(f"results/WPFig1_MetaSAC_seed{seed}.npy", eval_returns)
 
 def train_withoutcouple(seed):
+    from UAVUncertain.Without_Couple import PrioritizedReplayBuffer_WC,DualMetaSAC_WC
     set_global_seeds_torch(seed)
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_wp))
-    eval_env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_wp))
+    env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_route()))
+    eval_env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_route()))
     agent = DualMetaSAC_WC(device)
     buffer = PrioritizedReplayBuffer_WC(100000)
 
@@ -467,13 +473,14 @@ def train_withoutcouple(seed):
     np.save(f"results/WCFig1_MetaSAC_seed{seed}.npy", eval_returns)
 
 def train_withoutgru(seed):
+    from UAVUncertain.PERSAC import PrioritizedReplayBuffer_WG,SAC_PER
     set_global_seeds_torch(seed)
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_wp))
-    eval_env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_wp))
+    env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_route()))
+    eval_env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_route()))
     agent = SAC_PER(device)
     buffer = PrioritizedReplayBuffer_WG(100000)
 
@@ -541,7 +548,7 @@ def test_model_and_save_data(algo_name, seed):
     """Perform random testing, recovery testing, and special trajectory recording"""
     # Models
     if algo_name == "MetaSAC":
-        env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_wp))
+        env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_route()))
         agent = DualMetaSAC(torch.device("cuda" if torch.cuda.is_available() else "cpu"))
         agent.actor.load_state_dict(torch.load(f"models/metasac_s{seed}_actor.h5"))
         agent.encoder.load_state_dict(torch.load(f"models/metasac_s{seed}_encoder.h5"))
@@ -572,7 +579,7 @@ def test_model_and_save_data(algo_name, seed):
             np.save(f"results/{case}_{algo_name}_s{seed}.npy", traj)
 
     # --- Interpretable data ---
-    if algo_name == "MetaSAC" and seed == SEEDS[0]:
+    if algo_name == "MetaSAC":
         log = collections.defaultdict(list)
         state = env.reset(random_start=False, determine = True)
         env.wind_range, env.mass_var, env.max_delay = 6.0, 0.3, 0
@@ -582,12 +589,13 @@ def test_model_and_save_data(algo_name, seed):
             with torch.no_grad():
                 meta_obs = torch.tensor([state], dtype=torch.float).to(agent.device)
                 obs, s_hist, a_hist = agent._split_obs(meta_obs)
-                z = agent.encoder(s_hist, a_hist)
-                pred_y = agent.encoder.predictor(z)[0, 1].item() * 6.0
+                z, spatial, temporal = agent.encoder(s_hist, a_hist)
+                pred_y = agent.encoder.spatial_predictor(spatial)[0, 1].item() * 6.0
                 q1, q2 = agent.critic(obs, z, torch.tensor([a], dtype=torch.float).to(agent.device))
 
             log['true_wind_y'].append(env.unwrapped.wind[1])
             log['pred_wind_y'].append(pred_y)
+            log['wind_y_sq_error'].append((pred_y - log['true_wind_y'][-1]) ** 2)
             log['z_norm'].append(torch.norm(z).item())
             log['q_value'].append(torch.min(q1, q2).item())
             log['action_y'].append(a[1])
@@ -598,9 +606,9 @@ def test_model_and_save_data(algo_name, seed):
         for mode, (w, m, d, offset) in {"Table3": (3.0, 0.15, 1, 0.0), "Table6": (6.0, 0.3, 5, 15.0)}.items():
             metrics = collections.defaultdict(list)
 
-            for _ in range(1000):  #
+            env.wind_range, env.mass_var, env.max_delay = w, m, d
+            for _ in range(1000):
                 state = env.reset(random_start=False, determine=True)
-                env.wind_range, env.mass_var, env.max_delay = w, m, d
                 if offset > 0: env.unwrapped.state[0:2] += np.array([10.0, -offset])
 
                 done = False
@@ -644,7 +652,9 @@ def test_model_and_save_data(algo_name, seed):
                         if cte < 2.0: is_rec = True
 
                 # Summary of data indicators
-                metrics['success'].append(1 if info['info_status'] == 'success' else 0)
+                status = info["info_status"] if done else "timeout"
+                metrics["status"].append(status)
+                metrics["success"].append(delivery_score(status))
                 metrics['time'].append(ep_len * 0.1)
                 metrics['dist'].append(ep_dist)
                 metrics['offset'].append(np.mean(ep_cte))
@@ -677,15 +687,14 @@ def evaluate_robustness(env, agent, wind, delay, mass_var=0.2, eval_episodes=20)
             state, _, done, info = env.step(action)
             ep_step += 1
 
-        if info['info_status'] == 'success':
-            success_count += 1
+        success_count += delivery_score(info["info_status"] if done else "timeout")
 
     return success_count / eval_episodes
 
 
 def collect_ood_and_boundary_data(seed):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_wp))
+    env = DualMetaContextWrapper(SmoothDroneEnv(shanghai_route()))
     agent = DualMetaSAC(device)
 
     #models
@@ -697,8 +706,8 @@ def collect_ood_and_boundary_data(seed):
 
     # OOD data
 
-    winds = np.arange(0, 11, 1)  # 0 - 10 m/s
-    delays = np.arange(0, 11, 1)  # 0 - 10 s
+    winds = np.arange(10)
+    delays = np.arange(10)
 
     # heatmap_data
     heatmap_data = np.zeros((len(winds), len(delays)))
@@ -708,7 +717,7 @@ def collect_ood_and_boundary_data(seed):
             heatmap_data[i, j] = sr
             print(f"  Wind: {w} m/s | Delay: {d * 0.1:.1f} s -> Success Rate: {sr * 100:.1f}%")
 
-    np.save(f"results/OOD_Heatmap_Data_s{seed}.npy", heatmap_data)
+    np.save(f"results/OOD_WSR_s{seed}.npy", heatmap_data)
 
     boundary_delays = np.arange(0, 16, 1)
     boundary_sr = []
@@ -722,11 +731,30 @@ def collect_ood_and_boundary_data(seed):
 
 
 if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--run-dir", required=True)
+    parser.add_argument("--mode", choices=["train", "all"], default="train")
+    parser.add_argument("--lam-clf", choices=[0.0, 0.05], type=float, default=0.05)
+    parser.add_argument("--seed", type=int)
+    args = parser.parse_args()
+    if args.mode == "all":
+        from importlib.util import find_spec
+        for module in ("Without_Couple", "WihtoutPER", "PERSAC"):
+            if find_spec(f"UAVUncertain.{module}") is None:
+                raise ModuleNotFoundError(module)
+    os.makedirs(args.run_dir, exist_ok=False)
+    os.chdir(args.run_dir)
+    prepare_output()
+    import json
+    with open("config.json", "x") as out:
+        json.dump(vars(args), out)
     algos = ["MetaSAC"]
 
-    for seed in SEEDS:
-
-        train_metasac(seed)
+    for seed in SEEDS if args.seed is None else [args.seed]:
+        train_metasac(seed, args.lam_clf)
+        if args.mode == "train":
+            continue
         train_withoutlesson(seed)
         train_withoutper(seed)
         train_withoutgru(seed)

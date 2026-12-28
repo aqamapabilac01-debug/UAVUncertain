@@ -17,6 +17,10 @@ from scipy import stats
 import osmnx as ox
 import networkx as nx
 import random
+if __package__:
+    from .experiment_metrics import load_ood_grid, read_metrics
+else:
+    from experiment_metrics import load_ood_grid, read_metrics
 import matplotlib.lines as mlines
 
 #Fig1 means Fig6 in the Article
@@ -29,9 +33,9 @@ ox.settings.cache_folder = 'D:/osmnx_shanghai_cache'
 def plot_fig1_convergence():
     algorithms = {
         'MetaSAC': {'label': 'Ours', 'color': '#E63946', 'lw': 2.5, 'zorder': 10},
-        'VSAC': {'label': 'MD-SAC', 'color': '#9B5DE5', 'lw': 2.5, 'zorder': 2},
-        'TQC': {'label': 'TQC', 'color': '#2A9D8F', 'lw': 2.5, 'zorder': 3},
-        'TD3': {'label': 'EA-TD3', 'color': '#0077B6', 'lw': 2.5, 'zorder': 4},
+        'MD-SAC': {'label': 'MD-SAC', 'color': '#9B5DE5', 'lw': 2.5, 'zorder': 2},
+        'DATT-L1': {'label': 'DATT-L1', 'color': '#2A9D8F', 'lw': 2.5, 'zorder': 3},
+        'EA-TD3': {'label': 'EA-TD3', 'color': '#0077B6', 'lw': 2.5, 'zorder': 4},
         'RPPO': {'label': 'RPPO', 'color': '#F4A261', 'lw': 2.5, 'zorder': 5}
     }
 
@@ -56,13 +60,10 @@ def plot_fig1_convergence():
         all_seeds_data = []
         for seed in seeds:
             file_path = f"results/Fig1_{algo_name}_seed{seed}.npy"
-            try:
-                data = np.load(file_path, allow_pickle=True)
-                if data.ndim == 0:
-                    data = data.item()
-                all_seeds_data.append(data[:250])
-            except FileNotFoundError:
-                print(f"警告：找不到文件 {file_path}")
+            data = np.load(file_path, allow_pickle=True)
+            if data.ndim == 0:
+                data = data.item()
+            all_seeds_data.append(data[:250])
 
         all_seeds_data = np.array(all_seeds_data)
 
@@ -137,13 +138,10 @@ def plot_fig1_ax2_convergence():
         all_seeds_data = []
         for seed in seeds:
             file_path = f"results/{algo_name}_seed{seed}.npy"
-            try:
-                data = np.load(file_path, allow_pickle=True)
-                if data.ndim == 0:
-                    data = data.item()
-                all_seeds_data.append(data[:250])
-            except FileNotFoundError:
-                print(f" {file_path}")
+            data = np.load(file_path, allow_pickle=True)
+            if data.ndim == 0:
+                data = data.item()
+            all_seeds_data.append(data[:250])
 
         all_seeds_data = np.array(all_seeds_data)
 
@@ -208,15 +206,12 @@ def load_ha_sensitivity_data(results_dir="results", seeds=[10, 30, 50, 70, 90]):
     wsr_matrix = np.zeros((n_ha, n_seeds))
     mse_matrix = np.zeros((n_ha, n_seeds))
 
-    data_found = False
     for i, h in enumerate(ha_list):
         for j, s in enumerate(seeds):
             file_path = os.path.join(results_dir, f"eval_Ha_{h}_s{s}.npy")
-            if os.path.exists(file_path):
-                record = np.load(file_path, allow_pickle=True).item()
-                wsr_matrix[i, j] = record.get("wsr", 95.0)
-                mse_matrix[i, j] = record.get("mse", 0.015)
-                data_found = True
+            record = np.load(file_path, allow_pickle=True).item()
+            wsr_matrix[i, j] = record["wsr"]
+            mse_matrix[i, j] = record["mse"]
 
 
     wsr_mean = np.mean(wsr_matrix, axis=1)
@@ -236,15 +231,12 @@ def load_phi_sensitivity_data(results_dir="results", seeds=[10, 30, 50, 70, 90])
     drop_matrix = np.zeros((n_phi, n_seeds))
     epochs_matrix = np.zeros((n_phi, n_seeds))
 
-    data_found = False
     for i, p in enumerate(phi_list):
         for j, s in enumerate(seeds):
             file_path = os.path.join(results_dir, f"eval_phi_{p:.1f}_s{s}.npy")
-            if os.path.exists(file_path):
-                record = np.load(file_path, allow_pickle=True).item()
-                drop_matrix[i, j] = record.get("wsr_drop", 10.0)
-                epochs_matrix[i, j] = record.get("adapt_epochs", 100)
-                data_found = True
+            record = np.load(file_path, allow_pickle=True).item()
+            drop_matrix[i, j] = record["wsr_drop"]
+            epochs_matrix[i, j] = record["adapt_epochs"]
 
 
     drop_mean = np.mean(drop_matrix, axis=1)
@@ -277,7 +269,7 @@ def plot_fig7_hyperparameter_sensitivity(save_dir="results"):
         marker="o",
         markersize=6.5,
         linewidth=2.2,
-        label="Delivery Success Rate",
+        label="Weighted Delivery Score",
         zorder=3,
     )
     ax1.fill_between(
@@ -296,7 +288,7 @@ def plot_fig7_hyperparameter_sensitivity(save_dir="results"):
         labelpad=8,
     )
     ax1.set_ylabel(
-        "Delivery Success Rate (WSR / %)",
+        "Weighted Delivery Score (WSR / %)",
         color=C_NAVY,
         fontsize=13.5,
         fontweight="bold",
@@ -540,8 +532,8 @@ def plot_zero_shot_generalization_map(trajectories_by_route):
     algo_styles = {
         'MetaSAC': {'label': 'Ours', 'color': '#E63946', 'ls': '-', 'lw': 2.5, 'zorder': 10},
         'MD-SAC': {'label': 'MD-SAC', 'color': '#9B5DE5', 'ls': '-', 'lw': 2.5, 'zorder': 2},
-        'TQC': {'label': 'TQC', 'color': '#2A9D8F', 'ls': '-', 'lw': 2.5, 'zorder': 3},
-        'TD3': {'label': 'EA-TD3', 'color': '#0077B6', 'ls': '-', 'lw': 2.5, 'zorder': 4},
+        'DATT-L1': {'label': 'DATT-L1', 'color': '#2A9D8F', 'ls': '-', 'lw': 2.5, 'zorder': 3},
+        'EA-TD3': {'label': 'EA-TD3', 'color': '#0077B6', 'ls': '-', 'lw': 2.5, 'zorder': 4},
         'RPPO': {'label': 'RPPO', 'color': '#F4A261', 'ls': '-', 'lw': 2.5, 'zorder': 5}
     }
 
@@ -885,7 +877,7 @@ def plot_physics_dynamics_analysis(histories, target_algo="MetaSAC"):
     plt.show()
 
 #Fig3
-def plot_fig4_interpretability(log_file="results/MetaSACFig4_Interpretability_s30.npy"):
+def plot_fig4_interpretability(log_file="results/MetaSACFig4_Interpretability_10.npy"):
 
     try:
         plt.style.use('seaborn-v0_8-whitegrid')
@@ -904,19 +896,14 @@ def plot_fig4_interpretability(log_file="results/MetaSACFig4_Interpretability_s3
     plt.rcParams['xtick.labelsize'] = 14
     plt.rcParams['ytick.labelsize'] = 14
 
-    try:
-        log = np.load(log_file, allow_pickle=True).item()
-    except FileNotFoundError:
-        return
-    except Exception as e:
-        return
+    log = np.load(log_file, allow_pickle=True).item()
 
 
     MAX_STEPS = 600
 
     true_wind = np.array(log['true_wind_y'])[:MAX_STEPS]
     pred_wind = np.array(log['pred_wind_y'])[:MAX_STEPS]
-    pred_loss = np.array(log['pred_loss'])[:MAX_STEPS]
+    pred_loss = np.array(log['wind_y_sq_error'])[:MAX_STEPS]
     z_norm = np.array(log['z_norm'])[:MAX_STEPS]
     action_y = np.array(log['action_y'])[:MAX_STEPS]
     q_value = np.array(log['q_value'])[:MAX_STEPS]
@@ -940,9 +927,9 @@ def plot_fig4_interpretability(log_file="results/MetaSACFig4_Interpretability_s3
     axs[0].grid(True, alpha=0.3)
     apply_formatting(axs[0], legend_ncol=2)
 
-    axs[1].plot(steps, pred_loss, color='#D62728', linewidth=1.5, label='Encoder Pred Loss (MSE)')
+    axs[1].plot(steps, pred_loss, color='#D62728', linewidth=1.5, label='Lateral wind squared error')
     axs[1].fill_between(steps, 0, pred_loss, color='#D62728', alpha=0.15)
-    axs[1].set_ylabel('Pred Loss', fontweight='bold')
+    axs[1].set_ylabel('Squared error', fontweight='bold')
     axs[1].grid(True, alpha=0.3)
     apply_formatting(axs[1])
 
@@ -980,26 +967,20 @@ def plot_recovery_robustness_analysis():
     max_steps = 600
 
     log_file_meta = "results/Fig5_Case3_MetaSAC_s30.npy"
-    try:
-        traj_meta = np.load(log_file_meta, allow_pickle=True).item()
-    except FileNotFoundError:
-        return
+    traj_meta = np.load(log_file_meta, allow_pickle=True).item()
 
-    log_file_rppo = "results/Fig5_Case3_RPPO_s30.npy"
-    try:
-        traj_rppo = np.load(log_file_rppo, allow_pickle=True).item()
-    except FileNotFoundError:
-        return
+    log_file_datt = "results/Fig5_Case3_DATT-L1_s30.npy"
+    traj_datt = np.load(log_file_datt, allow_pickle=True).item()
 
     len_meta = min(max_steps, len(traj_meta['cte']))
     cte_meta = np.abs(traj_meta['cte'])[:len_meta]
     speed_meta = np.array(traj_meta['speed'])[:len_meta]
     time_meta = np.arange(len_meta) * 0.1
 
-    len_rppo = min(max_steps, len(traj_rppo['cte']))
-    cte_rppo = np.abs(traj_rppo['cte'])[:len_rppo]
-    speed_rppo = np.array(traj_rppo['speed'])[:len_rppo]
-    time_rppo = np.arange(len_rppo) * 0.1
+    len_datt = min(max_steps, len(traj_datt['cte']))
+    cte_datt = np.abs(traj_datt['cte'])[:len_datt]
+    speed_datt = np.array(traj_datt['speed'])[:len_datt]
+    time_datt = np.arange(len_datt) * 0.1
 
     fig, axs = plt.subplots(2, 1, figsize=(10, 6), dpi=600, sharex=True, sharey=True)
 
@@ -1030,10 +1011,10 @@ def plot_recovery_robustness_analysis():
         return lc
 
     lc_meta = plot_colored_line(axs[0], time_meta, cte_meta, speed_meta,
-                                "A.Ours: Rapid & Stable Recovery Sequence", "MetaSAC")
+                                "A. Ours", "MetaSAC")
 
-    lc_rppo = plot_colored_line(axs[1], time_rppo, cte_rppo, speed_rppo,
-                                "B. RPPO (Baseline): Sluggish & Oscillatory Recovery", "RPPO")
+    lc_datt = plot_colored_line(axs[1], time_datt, cte_datt, speed_datt,
+                                "B. DATT-L1", "DATT-L1")
 
 
     axs[1].set_xlabel("Flight Time (Seconds)", fontsize=18, fontweight='bold')
@@ -1074,17 +1055,7 @@ def plot_fig6_ood_generalization_comprehensive():
     seeds = [10, 30, 50, 70, 90]
     data_list = []
     for s in seeds:
-        file_name = f"results/OOD_Heatmap_Data_s{s}.npy"
-        try:
-            data = np.load(file_name)
-            if np.max(data) > 1.5:
-                data = data / 100.0
-            data[0, 0] = 1.0
-            data_list.append(data)
-        except FileNotFoundError:
-            x, y = np.meshgrid(np.arange(10), np.arange(10))
-            mock_data = 1.0 - (x ** 2 * 0.005 + y ** 2 * 0.005) + np.random.randn(10, 10) * 0.02
-            data_list.append(np.clip(mock_data, 0.0, 1.0))
+        data_list.append(load_ood_grid(f"results/OOD_WSR_s{s}.npy"))
 
     data_all = np.array(data_list)
 
@@ -1131,7 +1102,7 @@ def plot_fig6_ood_generalization_comprehensive():
                 if j == cols - 1 or mean_data[i, j + 1] < safe_threshold:
                     ax1.plot([j + 1, j + 1], [i, i + 1], color='red', linewidth=4.5, linestyle='--')
 
-    ax1.plot([], [], color='red', linewidth=4.5, linestyle='--', label='95% Safety Boundary')
+    ax1.plot([], [], color='red', linewidth=4.5, linestyle='--', label='WSR = 0.95')
     ax1.set_xlabel("Communication Delay (Seconds)", fontsize=18, fontweight='bold')
     ax1.set_ylabel("Aerodynamic Wind Gust (m/s)", fontsize=18, fontweight='bold')
 
@@ -1144,7 +1115,7 @@ def plot_fig6_ood_generalization_comprehensive():
                  linewidth=3.0, capsize=6, capthick=2.5, markersize=9,
                  label='Ours (Delay = 0.6s)')
 
-    ax2.axhline(safe_threshold, color='gray', linestyle='--', linewidth=2.5, label='95% Safety Threshold')
+    ax2.axhline(safe_threshold, color='gray', linestyle='--', linewidth=2.5, label='WSR = 0.95')
 
     ax2.set_xlabel("Aerodynamic Wind Gust (m/s)", fontsize=18, fontweight='bold')
     ax2.set_ylabel("Success Rate", fontsize=18, fontweight='bold')
@@ -1160,7 +1131,7 @@ def plot_fig6_ood_generalization_comprehensive():
                  linewidth=3.0, capsize=6, capthick=2.5, markersize=9,
                  label='Ours (Wind = 6m/s)')
 
-    ax3.axhline(safe_threshold, color='gray', linestyle='--', linewidth=2.5, label='95% Safety Threshold')
+    ax3.axhline(safe_threshold, color='gray', linestyle='--', linewidth=2.5, label='WSR = 0.95')
 
     ax3.set_xlabel("Communication Delay (Seconds)", fontsize=18, fontweight='bold')
 
@@ -1190,9 +1161,8 @@ def plot_fig6_ood_generalization_comprehensive():
     plt.show()
 
 #Table Data
-#In the revised manuscript, the selected comparison methods have been adjusted, while the file comparison algorithm still uses the previous version. The reliability of our method remains unchanged.
 def generate_statistical_tables():
-    algos = ['MetaSAC', 'VSAC', 'TQC', 'TD3', 'RPPO']
+    algos = ['MetaSAC', 'MD-SAC', 'DATT-L1', 'EA-TD3', 'RPPO']
     seeds = [10, 30, 50, 70, 90]
 
     metrics_t3 = ['success', 'time', 'dist', 'offset', 'jitter', 'inference_time_ms']
@@ -1218,12 +1188,9 @@ def generate_statistical_tables():
 
         for seed in seeds:
             file_path = f"results/{mode}_MetaSAC_seed{seed}.npy"
-            if os.path.exists(file_path):
-                data = np.load(file_path, allow_pickle=True).item()
-                for k in metrics_keys:
-                    meta_data_dict[k].extend(data[k])
-            else:
-                print(f"⚠️ {file_path}")
+            data = read_metrics(file_path)
+            for k in metrics_keys:
+                meta_data_dict[k].extend(data[k])
 
         for k in metrics_keys:
             meta_data_dict[k] = np.array(meta_data_dict[k], dtype=np.float64)
@@ -1233,10 +1200,9 @@ def generate_statistical_tables():
 
             for seed in seeds:
                 file_path = f"results/{mode}_{algo}_seed{seed}.npy"
-                if os.path.exists(file_path):
-                    data = np.load(file_path, allow_pickle=True).item()
-                    for k in metrics_keys:
-                        algo_data_dict[k].extend(data[k])
+                data = read_metrics(file_path)
+                for k in metrics_keys:
+                    algo_data_dict[k].extend(data[k])
 
             row_str = f"{algo:<10}"
 
@@ -1286,7 +1252,7 @@ def generate_statistical_tables():
     else:
         for item in significant_findings:
             metric = item['Metric']
-            if metric in ['WSR', 'Rec_SR','Time(s)','Dist(m)']:
+            if metric in ['WSR', 'Rec_SR']:
                 is_we_win = item['Meta_Mean'] > item['Algo_Mean']
             else:
                 is_we_win = item['Meta_Mean'] < item['Algo_Mean']
@@ -1301,82 +1267,18 @@ if __name__ == "__main__":
     plot_fig1_convergence()
     plot_fig1_ax2_convergence()
 
-    traj_meta_r0 = np.load("results/route0_Fig2_Normal_MetaSAC_s30.npy", allow_pickle=True).item()
-    traj_meta_r0['y'] = -np.array(traj_meta_r0['y'])
-    traj_rppo_r0= np.load("results/route0_Fig2_Normal_RPPO_s30.npy", allow_pickle=True).item()
-    traj_td3_r0 = np.load("results/route0_Fig2_Normal_TD3_s30.npy", allow_pickle=True).item()
-    traj_tqc_r0 = np.load("results/route0_Fig2_Normal_TQC_s30.npy", allow_pickle=True).item()
-    traj_vsac_r0 = np.load("results/route0_Fig2_Normal_VSAC_s30.npy", allow_pickle=True).item()
-
-    traj_meta_r1 = np.load("results/Fig2_Normal_MetaSAC_s30.npy", allow_pickle=True).item()
-    traj_meta_r1['y'] = -np.array(traj_meta_r1['y'])
-    traj_rppo_r1 = np.load("results/Fig2_Normal_RPPO_s30.npy", allow_pickle=True).item()
-    traj_td3_r1 = np.load("results/Fig2_Normal_TD3_s30.npy", allow_pickle=True).item()
-    traj_tqc_r1 = np.load("results/Fig2_Normal_TQC_s30.npy", allow_pickle=True).item()
-    traj_vsac_r1 = np.load("results/Fig2_Normal_VSAC_s30.npy", allow_pickle=True).item()
-
-    traj_meta_r2 = np.load("results/route2_Fig2_Normal_MetaSAC_s30.npy", allow_pickle=True).item()
-    traj_meta_r2['y'] = -np.array(traj_meta_r2['y'])
-    traj_rppo_r2 = np.load("results/route2_Fig2_Normal_RPPO_s30.npy", allow_pickle=True).item()
-    traj_td3_r2 = np.load("results/route2_Fig2_Normal_TD3_s30.npy", allow_pickle=True).item()
-    traj_tqc_r2 = np.load("results/route2_Fig2_Normal_TQC_s30.npy", allow_pickle=True).item()
-    traj_vsac_r2 = np.load("results/route2_Fig2_Normal_VSAC_s30.npy", allow_pickle=True).item()
-
-    traj_meta_r3 = np.load("results/route3_Fig2_Normal_MetaSAC_s30.npy", allow_pickle=True).item()
-    traj_meta_r3['y'] = -np.array(traj_meta_r3['y'])
-    traj_rppo_r3 = np.load("results/route3_Fig2_Normal_RPPO_s30.npy", allow_pickle=True).item()
-    traj_td3_r3 = np.load("results/route3_Fig2_Normal_TD3_s30.npy", allow_pickle=True).item()
-    traj_tqc_r3 = np.load("results/route3_Fig2_Normal_TQC_s30.npy", allow_pickle=True).item()
-    traj_vsac_r3 = np.load("results/route3_Fig2_Normal_VSAC_s30.npy", allow_pickle=True).item()
-
-    all_routes_data = {
-        0: {
-            'MetaSAC': traj_meta_r0,
-            'RPPO': traj_rppo_r0,
-            'TD3': traj_td3_r0,
-            'MD-SAC': traj_vsac_r0,
-            'TQC': traj_tqc_r0
-        },
-        1:{
-            'MetaSAC': traj_meta_r1,
-            'RPPO': traj_rppo_r1,
-            'TD3': traj_td3_r1,
-            'MD-SAC': traj_vsac_r1,
-            'TQC': traj_tqc_r1
-        },
-        2: {
-            'MetaSAC': traj_meta_r2,
-            'RPPO': traj_rppo_r2,
-            'TD3': traj_td3_r2,
-            'MD-SAC': traj_vsac_r2,
-            'TQC': traj_tqc_r2
-        },
-        3: {
-            'MetaSAC': traj_meta_r3,
-            'RPPO': traj_rppo_r3,
-            'TD3': traj_td3_r3,
-            'MD-SAC': traj_vsac_r3,
-            'TQC': traj_tqc_r3
+    all_routes_data = {}
+    for route in range(4):
+        prefix = "" if route == 1 else f"route{route}_"
+        all_routes_data[route] = {
+            name: np.load(f"results/{prefix}Fig2_Normal_{name}_s30.npy", allow_pickle=True).item()
+            for name in ("MetaSAC", "RPPO", "EA-TD3", "DATT-L1", "MD-SAC")
         }
-    }
     plot_zero_shot_generalization_map(all_routes_data)
 
     log_file = "results/Fig5_Case3_MetaSAC_s30.npy"
     traj_meta = np.load(log_file, allow_pickle=True).item()
-    traj_meta_mirror = np.load(log_file, allow_pickle=True).item()
-    traj_meta_mirror['y'] = -np.array(traj_meta['y'])
-    traj_meta_mirror['ref_y'] = -np.array(traj_meta['ref_y'])
-    traj_meta_mirror['wind_y'] = -np.array(traj_meta['wind_y'])
-    log_file_rppo = "results/Fig5_Case3_RPPO_s30.npy"
-    traj_rppo = np.load(log_file_rppo, allow_pickle=True).item()
-    histories_dict = {
-        'MetaSAC': traj_meta,
-        'RPPO': traj_rppo
-    }
-    histories_dict_mirror = {
-        'MetaSAC': traj_meta,
-        'RPPO': traj_rppo
-    }
+    histories_dict = {"MetaSAC": traj_meta}
     plot_generalization_violin(all_routes_data)
     plot_physics_dynamics_analysis(histories_dict)
     plot_fig4_interpretability()

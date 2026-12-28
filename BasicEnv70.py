@@ -4,8 +4,7 @@ import collections
 import gym
 from gym import spaces
 
-# Introduce map generation function
-from UAVUncertain.Map0 import generate_shanghai_logistics_map
+from .experiment_metrics import delivery_score
 
 #Smooth posterior mesh (for training)
 def generate_smooth_trajectory(waypoints_3d, resolution=0.5, smoothing=30.0):
@@ -244,6 +243,7 @@ class SmoothDroneEnv(gym.Env):
         env_info = {
             "cost": cost,
             "info_status": info_status,
+            "delivery_score": delivery_score(info_status) if done else None,
             "is_success": (info_status == "success"),
             "physics_state": self.state.copy(),
             "logical_state": np.array([self.current_closest_idx, curr_s], dtype=np.float32)

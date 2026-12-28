@@ -138,7 +138,7 @@ class MetaCritic(nn.Module):
 
 
 class DualMetaSAC:
-    def __init__(self, device):
+    def __init__(self, device, lam_clf=0.05):
         self.device = device
         self.state_dim, self.latent_dim = 24, 16
         self.state_H, self.action_H = 5, 10
@@ -158,6 +158,23 @@ class DualMetaSAC:
         self.log_alpha = torch.tensor(np.log(0.01), dtype=torch.float, device=device, requires_grad=True)
         self.alpha_opt = torch.optim.Adam([self.log_alpha], lr=3e-4)
         self.gamma, self.tau = 0.99, 0.005
+
+        self.lam_clf = lam_clf
+        self.error_delta = nn.Sequential(
+            nn.Linear(153, 128), nn.SiLU(), nn.Linear(128, 64),
+            nn.SiLU(), nn.Linear(64, 3)
+        ).to(device)
+        self.error_opt = torch.optim.Adam(self.error_delta.parameters(), lr=3e-4)
+
+    @staticmethod
+    def energy(error):
+        return 0.5 * (error.square() * error.new_tensor([1., 1., 1.2])).sum(dim=-1)
+
+    def lyapunov_penalty(self, history, action):
+        obs, _, _ = self._split_obs(history)
+        error = obs[:, 3:6] * 10.0
+        delta = self.error_delta(torch.cat((history, action), dim=1))
+        return F.relu(self.energy(error + delta) - 0.9 * self.energy(error)).mean()
 
     def _split_obs(self, meta_obs):
         s_hist_flat = meta_obs[:, :120]
@@ -242,20 +259,22 @@ class DualMetaSAC:
         q1_new, q2_new = self.critic(obs, z_det, new_a)
 
 
-        e_t = obs[:, 3:6] * 10.0
-        e_t1 = n_obs[:, 3:6] * 10.0
+        target_delta = (n_obs[:, 3:6] - obs[:, 3:6]) * 10.0
+        predicted_delta = self.error_delta(torch.cat((s, a), dim=1))
+        model_loss = F.smooth_l1_loss(predicted_delta, target_delta)
+        self.error_opt.zero_grad(set_to_none=True)
+        model_loss.backward()
+        self.error_opt.step()
+        self.error_opt.zero_grad(set_to_none=True)
 
-        V_t = torch.sum(e_t ** 2, dim=-1)
-        V_t1 = torch.sum(e_t1 ** 2, dim=-1)
-
-        alpha = 0.1  # 要求每步控制周期能量至少衰减 10%
-
-        lyapunov_violations = torch.clamp(V_t1 - (1.0 - alpha) * V_t, min=0.0)
-        lyapunov_loss = torch.mean(lyapunov_violations)
-
-        lam_clf = 0.05
+        self.error_delta.requires_grad_(False)
+        try:
+            lyapunov_loss = self.lyapunov_penalty(s, new_a)
+        finally:
+            self.error_delta.requires_grad_(True)
         actor_loss = torch.mean(
-            self.log_alpha.exp().detach() * logp - torch.min(q1_new, q2_new)) + lam_clf * lyapunov_loss
+            self.log_alpha.exp().detach() * logp - torch.min(q1_new, q2_new)
+        ) + self.lam_clf * lyapunov_loss
 
         self.actor_opt.zero_grad()
         actor_loss.backward()
