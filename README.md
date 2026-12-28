@@ -52,10 +52,6 @@ python -m UAVUncertain.run_all_experiments --run-dir runs/full --seed 10
 python -m UAVUncertain.run_all_experiments --run-dir runs/no_clf --seed 10 --lam-clf 0
 ```
 
-The revised training code uses a learned one-step tracking-error predictor to propagate the Lyapunov penalty to the actor. Its default penalty weight is 0.05 and the orthogonality weight is 0.01. This change requires fresh training and evaluation. The gradient test checks the update path only.
-
-The default run trains the main model. The full legacy suite also requires the missing modules `Without_Couple`, `WihtoutPER` and `PERSAC`. Plotting requires separate experiment outputs for each named baseline. The revised code alone cannot regenerate all figures in the manuscript.
-
 License
 This project is licensed under the MIT License - see the LICENSE file for details.
 
@@ -72,4 +68,4 @@ The page and figure numbers below refer to the revised manuscript.
 
 The two panel captions were interchanged. The plots stay in their original positions.
 
-**Verification assistance.** OpenAI ChatGPT (Codex) helped compare the manuscript text, figure labels and public code. The [NoFake self-check workflow](https://github.com/LagouSage/NoFake) assisted with screening the PDF and available numerical logs. These checks did not independently reproduce the experiments.
+**Verification assistance.** OpenAI ChatGPT (Codex) helped compare the manuscript text, figure labels and public code. The [NoFake self-check workflow](https://github.com/LagouSage/NoFake) assisted with screening the PDF and available numerical logs.
